@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kakeibo money notebook</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1d2547">
+<style>
+:root{--bg:#eef0f6;--card:#fff;--ink:#1d2547;--mute:#5d6483;--line:#d5d9e8;--red:#b3243b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141a33;--card:#1f2747;--ink:#eef0fb;--mute:#a7aecd;--line:#384268;--red:#ff7d8f;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141a33;--card:#1f2747;--ink:#eef0fb;--mute:#a7aecd;--line:#384268;--red:#ff7d8f;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:18px}h1,h2,.big{font-family:Georgia,serif;margin:0}h2{font-size:1.15rem;margin:26px 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1;min-width:0}
+label{font-size:.85rem;color:var(--mute);display:block}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px;width:100%}
+button{background:var(--red);color:var(--bg);border:0;font-weight:600;cursor:pointer}
+.big{font-size:2.4rem;margin-top:14px}.mute{color:var(--mute);font-size:.9rem}
+.boxes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.box{background:#191919;color:#fff;border-top:7px solid #a5142c;border-radius:4px;padding:10px;border-left:6px solid var(--c)}
+.box b{display:block}.box small{color:#ccc}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}li span{flex:1;overflow-wrap:anywhere}ul{list-style:none;padding:0;margin:0}
+li button{width:auto;background:none;color:var(--mute);padding:4px 8px}
+</style></head><body><main>
+<h1>Kakeibo 家計簿</h1>
+<div class="row" style="margin-top:10px"><label>Month<input type="month" id="month"></label><label>Currency<select id="cur"><option>₹</option><option>AED</option><option>$</option><option>S$</option></select></label></div>
+<h2>Start of the month</h2>
+<div class="row"><label>How much do I have?<input type="number" id="income" min="0" inputmode="decimal"></label><label>How much will I save?<input type="number" id="save" min="0" inputmode="decimal"></label></div>
+<div class="big" id="left"></div><div class="mute" id="leftnote"></div>
+<h2>Add an expense</h2>
+<div class="row"><input id="name" placeholder="What was it?" aria-label="What was it?" maxlength="60"><input id="amt" type="number" min="0" inputmode="decimal" placeholder="Amount" aria-label="Amount"></div>
+<div class="row" style="margin-top:8px"><select id="cat" aria-label="Box"></select><input type="date" id="date" aria-label="Date"><button id="add">Add expense</button></div>
+<div class="mute" id="msg" role="status">Loading your notebook…</div>
+<h2>Your four boxes</h2><div class="boxes" id="boxes"></div>
+<h2>End of the month</h2>
+<p id="review"></p>
+<label>How can I improve? Pick one box to cut.<textarea id="improve" rows="3" maxlength="500"></textarea></label>
+<h2>Entries</h2><ul id="list"></ul>
+<h2>Backup</h2><p class="mute">Entries stay on this device. Save a backup now and then.</p>
+<div class="row"><button id="exp">Save backup</button><label>Restore backup<input type="file" id="imp" accept=".json"></label></div>
+</main>
+<script>
+const C=[["Needs","Food, rent, travel","#4a8fe7"],["Wants","Treats, eating out","#e84a7f"],["Culture","Books, classes, museums","#3fbf6f"],["Extras","Gifts, repairs, surprises","#f0a030"]];
+const $=id=>document.getElementById(id),blank=()=>({income:"",save:"",improve:"",items:[]});
+const now=new Date(),iso=new Date(now-now.getTimezoneOffset()*6e4).toISOString();
+let data=blank(),ready=false,db=null,uid=null,cur="₹",chain=Promise.resolve(),seq=0;
+$("month").value=iso.slice(0,7);$("date").value=iso.slice(0,10);
+C.forEach((c,i)=>$("cat").add(new Option(c[0],i)));
+try{cur=localStorage.getItem("kcur")||"₹"}catch(e){}$("cur").value=cur;
+const money=n=>cur+" "+n.toLocaleString(cur==="₹"?"en-IN":"en-US",{maximumFractionDigits:2});
+const el=(t,text,cls)=>{const e=document.createElement(t);e.textContent=text;if(cls)e.className=cls;return e};
+function render(){
+ const tot=[0,0,0,0];data.items.forEach(x=>tot[x.c]+=x.a);
+ const spent=tot.reduce((a,b)=>a+b,0),limit=(+data.income||0)-(+data.save||0),left=limit-spent;
+ $("left").textContent=money(left);$("left").style.color=left<0?"var(--red)":"";
+ $("leftnote").textContent=(left<0?"over":"left to spend")+" from a limit of "+money(limit);
+ $("boxes").replaceChildren(...C.map((c,i)=>{const d=el("div","","box");d.style.setProperty("--c",c[2]);d.append(el("b",c[0]),el("small",c[1]),el("b",money(tot[i])),el("small",(spent?Math.round(tot[i]/spent*100):0)+"% of spending"));return d}));
+ const top=tot.indexOf(Math.max(...tot));
+ $("review").textContent=spent?"You spent "+money(spent)+". "+C[top][0]+" took the most. Actual savings so far: "+money((+data.income||0)-spent)+".":"Add expenses to see how much you spent.";
+ $("list").replaceChildren(...[...data.items].sort((a,b)=>b.d.localeCompare(a.d)).map(x=>{const li=el("li",""),b=el("button","Delete");b.onclick=()=>{data.items=data.items.filter(y=>y!==x);save();render()};li.append(el("span",x.d.slice(5)+"  "+x.n+" ("+C[x.c][0]+")"),el("b",money(x.a)),b);return li}));
+}
+function save(){
+ const m=$("month").value,copy=JSON.parse(JSON.stringify(data));
+ chain=chain.then(async()=>{
+  if(db)await db.doc("data/users/"+uid+"/"+m).set(copy);else localStorage.setItem("k-"+m,JSON.stringify(copy));
+  $("msg").textContent=db?"Saved":"Saved on this device";
+ }).catch(()=>$("msg").textContent="Couldn’t save. Check your connection and try again.");
+}
+async function load(){
+ const n=++seq,m=$("month").value;ready=false;lock(true);data=blank();fill();
+ try{
+  await chain;let v=null;
+  if(db){const s=await db.doc("data/users/"+uid+"/"+m).get();if(s.exists)v=JSON.parse(JSON.stringify(s.data()))}
+  else{try{v=JSON.parse(localStorage.getItem("k-"+m))}catch(e){}}
+  if(n!==seq)return;data=Object.assign(blank(),v);ready=true;lock(false);fill();$("msg").textContent="";
+ }catch(e){if(n===seq)$("msg").textContent="Couldn’t load this month. Reload the page to try again."}
+}
+function lock(v){["income","save","improve","add"].forEach(i=>$(i).disabled=v)}
+function fill(){["income","save","improve"].forEach(i=>$(i).value=data[i]);render()}
+["income","save","improve"].forEach(i=>{$(i).oninput=()=>{data[i]=$(i).value;render()};$(i).onchange=save});
+$("add").onclick=()=>{
+ const a=+$("amt").value,n=$("name").value.trim();
+ if(!ready)return;if(!n||!(a>0)){$("msg").textContent="Enter what it was and an amount above zero.";return}
+ const d=$("date").value;if(!d.startsWith($("month").value)){$("msg").textContent="Pick a date in the selected month.";return}
+ data.items.push({n,a,d,c:+$("cat").value});$("name").value=$("amt").value="";save();render();
+};
+$("month").onchange=()=>{const m=$("month").value;if(!m)return;$("date").value=iso.startsWith(m)?iso.slice(0,10):m+"-01";load()};
+$("cur").onchange=()=>{cur=$("cur").value;try{localStorage.setItem("kcur",cur)}catch(e){}render()};
+lock(true);render();
+(async()=>{
+ try{const d=window.claude&&await claude.use("db"),u=d&&await claude.use("user"),i=u&&await u.id();if(i){db=d;uid=i}}catch(e){}
+ load();
+})();
+$("exp").onclick=()=>{const o={};for(const k of Object.keys(localStorage))if(k.startsWith("k-"))o[k]=localStorage.getItem(k);const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(o)],{type:"application/json"}));a.download="kakeibo-backup.json";a.click()};
+$("imp").onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text()),r=Object.entries(o).filter(([k,v])=>/^k-\d{4}-\d{2}$/.test(k)&&Array.isArray(JSON.parse(v).items));if(!r.length)throw 0;if(!confirm("Replace saved months with this backup?"))return;r.forEach(([k,v])=>localStorage.setItem(k,v));load()}catch(x){$("msg").textContent="That file isn’t a Kakeibo backup."}};
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>
